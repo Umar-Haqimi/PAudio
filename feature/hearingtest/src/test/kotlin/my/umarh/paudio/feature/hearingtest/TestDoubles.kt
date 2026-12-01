@@ -164,33 +164,62 @@ class ScriptedTone(
             failNextPlayWithStreamLoss = false
             throw IllegalStateException("stream restarted; stimulus lost")
         }
-        played += stimulus
-        val stop = CompletableDeferred<Unit>().also { stopSignal = it }
-        playGeneration.incrementAndGet()
-        try {
-            // The writer lead: a queued stimulus reaches the playback head only after leadMs (the flag rises then).
-            if (leadMs > 0) delay(leadMs)
-            _playing.value = true
-            onsets += currentTimeMs()
-            onPlay(stimulus)
-            if (timed) {
-                val ms = stimulus.frames * 1000L / stimulus.sampleRate
-                withTimeoutOrNull(ms) { stop.await() }
-            } else {
-                // "Instant" doubles still take a nominal virtual time: answers are armed only from onset + 200 ms,
-                // and a stimulus loop must not spin without virtual time passing.
-                withTimeoutOrNull(NON_TIMED_PLAY_MS) { stop.await() }
+        inStream { idle ->
+            played += stimulus
+            val stop = CompletableDeferred<Unit>().also { stopSignal = it }
+            playGeneration.incrementAndGet()
+            try {
+                // The writer lead: a buffer arriving at an IDLE stream reaches the playback head only after leadMs
+                // (the flag rises then); one queued behind another plays straight after it.
+                if (idle && leadMs > 0) delay(leadMs)
+                _playing.value = true
+                onsets += currentTimeMs()
+                onPlay(stimulus)
+                if (timed) {
+                    val ms = stimulus.frames * 1000L / stimulus.sampleRate
+                    withTimeoutOrNull(ms) { stop.await() }
+                } else {
+                    // "Instant" doubles still take a nominal virtual time: answers are armed only from onset + 200 ms,
+                    // and a stimulus loop must not spin without virtual time passing.
+                    withTimeoutOrNull(NON_TIMED_PLAY_MS) { stop.await() }
+                }
+            } finally {
+                dropPlaying()
+                if (stopSignal === stop) stopSignal = null
             }
-        } finally {
-            dropPlaying()
-            if (stopSignal === stop) stopSignal = null
         }
     }
 
     override suspend fun playSilence(ms: Int) {
         check(isOpen) { "ToneOutput not open" }
         requireBypass("playSilence")
-        if (timed) delay(ms.toLong()) else kotlinx.coroutines.yield()
+        inStream { idle ->
+            if (idle && leadMs > 0) delay(leadMs)
+            if (timed) delay(ms.toLong()) else kotlinx.coroutines.yield()
+        }
+    }
+
+    /**
+     * Like the real stream: ONE FIFO of buffers. Calls made while another buffer is queued or playing wait their turn
+     * (in call order: the Mutex is fair) and then play back to back; [block] learns whether the stream was idle when
+     * the call was made (only then does the writer lead apply). A call cancelled while waiting never plays, like a
+     * queued buffer that is dropped.
+     */
+    private val streamLock = kotlinx.coroutines.sync.Mutex()
+    private val inFlight = AtomicInteger(0)
+
+    private suspend fun <T> inStream(block: suspend (idle: Boolean) -> T): T {
+        val idle = inFlight.getAndIncrement() == 0
+        try {
+            streamLock.lock()
+            try {
+                return block(idle)
+            } finally {
+                streamLock.unlock()
+            }
+        } finally {
+            inFlight.decrementAndGet()
+        }
     }
 
     /** Calls of [stopCurrent] (pins the unconditional ramp-down after a Quick answer). */
@@ -200,6 +229,10 @@ class ScriptedTone(
         stopCalls.incrementAndGet()
         stopSignal?.complete(Unit)
         dropPlaying()
+        // The real stopCurrent waits for every buffer the writer has already started; with a writer lead that is
+        // about leadMs of audio still on its way to the head. Callers still running meanwhile (a loop that queues
+        // ahead) get that window, as on a device.
+        if (leadMs > 0) delay(leadMs)
     }
 
     override fun close() {

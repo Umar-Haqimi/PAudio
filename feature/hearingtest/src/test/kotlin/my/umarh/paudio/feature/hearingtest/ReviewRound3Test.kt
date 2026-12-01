@@ -1,5 +1,6 @@
 package my.umarh.paudio.feature.hearingtest
 
+import com.google.common.collect.Range
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -298,6 +299,60 @@ class ReviewRound3Test {
         runCurrent()
         assertThat(vm.currentSession).isNotNull()
         vm.currentSession!!.cancelAndJoin()
+    }
+
+    // ---- §27.3: the Thorough dial loop keeps its period whatever the device's writer lead ------------------------
+
+    /** Thorough up to a looping dial, on a stream whose idle-start lead is [leadMs] (about 300 ms on real phones). */
+    private fun TestScope.thoroughAtTheDial(leadMs: Long): Rig {
+        val rig = Rig.virtual(testScheduler, TestMode.THOROUGH, timed = true, seed = 5)
+        val tone = rig.tone as ScriptedTone
+        tone.currentTimeMs = { testScheduler.currentTime }
+        tone.leadMs = leadMs
+        Brain(rig, normalListener(), scope = brainScope()).apply { autoThorough = false }.install()
+        rig.session.start()
+        advanceUntil(stepMs = 5) { rig.testing()?.dial != null && rig.tone.playing.value }
+        return rig
+    }
+
+    @Test
+    fun thoroughDialLoopRunsAtItsDesignedPeriodWhateverTheWriterLead() = runTest {
+        val rig = thoroughAtTheDial(leadMs = 290)
+        val tone = rig.tone as ScriptedTone
+        var silentEdges = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            var last = true
+            rig.session.pulseAudible.collect { a -> if (last && !a) silentEdges++; last = a }
+        }
+        val from = tone.onsets.size
+        advanceTimeBy(6_000)
+        runCurrent()
+        val periods = tone.onsets.drop(from).zipWithNext { a, b -> b - a }
+        // 225 ms pulse + 200 ms gap = 425 ms (~141/min). Awaiting each buffer before queuing the next made it
+        // 425 + 2 x 290 = 1005 ms (~60/min), what a user heard on a real phone.
+        assertThat(periods.size).isAtLeast(12)
+        for (p in periods) assertThat(p).isIn(Range.closed(420L, 430L))
+        // The look-ahead still leaves a silent gap in the audible flag every period (the dial tick lands there).
+        assertThat(silentEdges).isAtLeast(periods.size)
+        rig.session.cancelAndJoin()
+    }
+
+    @Test
+    fun aConfirmDropsTheQueuedPulseInsteadOfPlayingItOut() = runTest {
+        val rig = thoroughAtTheDial(leadMs = 290)
+        val tone = rig.tone as ScriptedTone
+        advanceUntil(stepMs = 5) { rig.session.dialArmed }
+        // Into a gap: the next pulse (and its gap) are queued behind it by now.
+        advanceUntil(stepMs = 5) { !rig.tone.playing.value }
+        val confirmedAt = currentTime
+        rig.session.dialConfirm()
+        runCurrent()
+        advanceTimeBy(TestSession.THOROUGH_PRE_RUN_MS.toLong() - 50)
+        runCurrent()
+        // Nothing sounds between the confirm and the next run's pre-run silence (stopCurrent before the cancel would
+        // have let the queued pulse play out).
+        assertThat(tone.onsets.filter { it >= confirmedAt }).isEmpty()
+        rig.session.cancelAndJoin()
     }
 
     // ---- NIT: ScriptedTone's lagging tail never clears a newer stimulus' flag -----------------------------------

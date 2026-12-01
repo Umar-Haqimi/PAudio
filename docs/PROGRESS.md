@@ -259,4 +259,5 @@ are kept in the order they were written (the oldest "Next" / "Open issues" lists
   - `ScriptedTone`: tail generation guard, `leadMs`, `onsets`.
 - SPEC F6, F7, §4 frequency-wave progress and the Quick detail updated (Quick no-cue rules, 200 ms minimum reaction time).
 - Independent Opus review: **approve, no MUST-FIX**; its two SHOULD-FIXes and the NITs fixed in a follow-up commit (DECISIONS §27.2). Its probes confirmed the gate-lock, Quick-onset and stale-signal tests fail when their fix is reverted.
+- Thorough dial loop period (user report, DECISIONS §27.3): one period of look-ahead restores the designed 425 ms (~141/min); on a phone it was ~1 s (the writer lead was added at every pulse/gap transition). Pinned by `ReviewRound3Test::thoroughDialLoopRunsAtItsDesignedPeriodWhateverTheWriterLead` and `::aConfirmDropsTheQueuedPulseInsteadOfPlayingItOut`.
 - Container note: Maven Central rate-limited this sandbox persistently (HTTP 429); a container-local Gradle init script resolving through Google's Maven Central mirror got the builds through (HANDOFF §5). Nothing in the repo depends on it.

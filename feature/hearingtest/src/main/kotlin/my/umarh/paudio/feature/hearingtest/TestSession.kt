@@ -1152,18 +1152,33 @@ class TestSession(
 
     /**
      * Loops the pulsed tone at the dial's current level until the user confirms: a 225 ms pulse buffer, then a
-     * SEPARATE 200 ms silent buffer, so [pulseAudible] drops in every gap and the dial's deferred haptic tick lands
-     * there (trap #20). A level change takes effect at the next pulse.
+     * SEPARATE 200 ms silent buffer, so the tone output's head-based `playing` (and [pulseAudible]) drops in every gap
+     * and the dial's deferred haptic tick lands there (trap #20).
+     *
+     * One period of look-ahead (DECISIONS §27.3): the next pulse + gap are queued as soon as the current pulse reaches
+     * the playback head, so they play back to back and the period is 425 ms (~141/min). Awaiting each buffer's
+     * playout before queuing the next added the writer lead (AudioTrack buffer + mixer, ~300 ms on real devices) at
+     * both transitions: ~1 s per period. A level change is therefore heard one period (plus the lead) later. The loop
+     * does not raise `inStimulus`: a queued pulse would hold it up through the gap before it and the tick could never
+     * fire; the head-based flag is the accurate one here (Thorough has no silent catch presentations to hide).
      */
     private suspend fun presentDialRun(run: DialRun): DialAction = coroutineScope {
         val action = CompletableDeferred<DialAction>()
         val firstPlayed = Job()
         val looper = launch {
+            var previousGap: kotlinx.coroutines.Deferred<Unit>? = null
             while (true) {
                 val level = run.levelAt(dialPosition.value)
-                playStimulus(StimulusSynth.singlePulse(run.ear, run.freqHz, level, sampleRate))
-                firstPlayed.complete()
-                deps.tone.playSilence(StimulusSynth.GAP_MS)
+                stimulusCounter.incrementAndGet()
+                // UNDISPATCHED: both are queued synchronously, in this order, before anything else can run.
+                val pulse = async(start = CoroutineStart.UNDISPATCHED) {
+                    deps.tone.play(StimulusSynth.singlePulse(run.ear, run.freqHz, level, sampleRate))
+                }
+                val gap = async(start = CoroutineStart.UNDISPATCHED) { deps.tone.playSilence(StimulusSynth.GAP_MS) }
+                if (!firstPlayed.isCompleted) launch { pulse.await(); firstPlayed.complete() }
+                // The previous gap has played out: the pulse just queued is now under the head. Queue the next pair.
+                previousGap?.await()
+                previousGap = gap
             }
         }
         // Confirm / limit count only from MIN_REACTION_MS after the run's first pulse reached the playback head.
@@ -1172,9 +1187,11 @@ class TestSession(
             val a = action.await()
             armer.cancel()
             dialRef.set(null)
-            deps.tone.stopCurrent() // ramps a pulse down and waits until it is silent (no-op in a gap)
+            // Look-ahead first: cancelling drops the queued pulse/gap (and ramps whichever one is emitting) before the
+            // writer can reach them; stopCurrent alone would wait for, and so play out, everything already started.
             looper.cancel()
             looper.join()
+            deps.tone.stopCurrent() // ramps a pulse still emitting down and waits until it is silent (no-op otherwise)
             a
         } finally {
             armer.cancel()

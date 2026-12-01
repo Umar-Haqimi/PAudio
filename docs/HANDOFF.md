@@ -33,6 +33,7 @@ Every milestone M0–M13 has code merged, and every review finding from sessions
   - A haptic that arrives too late (busy phone) is dropped instead of landing on the next tone.
   - Back while a failed save is being retried asks "Leave without saving?".
   - Rotate then screen-off, or Home right after Start: the test pauses / does not start in the background.
+  - The Thorough dial tone loops at its designed ~141 beeps/min again (it ran at ~60/min on a real phone, §27.3).
 
 ### 1.2 M9a review round 3 (session 4)
 Session 3 stopped part-way through round 3 and left a partial patch; session 4 applied it, finished every item with a
@@ -59,7 +60,6 @@ Verify commands: `:feature:hearingtest:check :audio:tone:check`, `verifyNoSensit
     persisted).
   - **Channel check:** checks both ears, where the spec asks for one random ear (§23).
   - **Quick duration:** simulates at 7.3–8.2 min against the spec's ≤ 6 (unreachable, §18).
-  - **Thorough pulse period:** about 425 ms plus the writer lead, not sample-accurate (optional; §27.1).
   - **Live headset check:** it reads the device StateFlow, so a late `AudioDeviceCallback` can still race it.
   - **First-test calibration cache:** the first test's calibration is cached with listener = null, so a retest
     within 30 min recalibrates (harmless).
@@ -154,8 +154,7 @@ Verify commands: `:feature:hearingtest:check :audio:tone:check`, `verifyNoSensit
    re-entry; session 4 added TalkBack's repeated acknowledgement, rotation then screen-off, and Back during a save
    retry.
 2. Optional polish from §1.3:
-   - the "Fine-tune your sound" entry label;
-   - a sample-accurate Thorough period.
+   - the "Fine-tune your sound" entry label.
 
 ## 4. Orchestration recipe (how this was built)
 

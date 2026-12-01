@@ -88,6 +88,8 @@ Run both Quick and Thorough on each earphone type.
 - [ ] **Rotation, then screen off.** During a Quick test, rotate the phone and press the power button within about half a second. Expected: the test is Paused (backgrounded) when you come back, and no tone kept playing while the screen was off. (DECISIONS §27.2)
 - [ ] **Back during a save retry.** Force a save failure if possible (e.g. a full disk), tap Retry, and press Back while "Saving" shows. Expected: "Leave without saving?" (not "Stop the test?"). (DECISIONS §27.2)
 - [ ] **UI sounds off.** Tap the hear button and the answer buttons. Expected: no system click sound or vibration during stimulus playback.
+- [ ] **Thorough dial tone rate.** During a Thorough run, count the beeps for 15 s. Expected: about 35 (~141/min: 225 ms tone, 200 ms gap), steady, on wired, USB and Bluetooth outputs. It was ~60/min before §27.3. Also turn the dial: the level change is heard within about a second.
+- [ ] **No beep after confirming.** Confirm a Thorough run during a gap. Expected: at most a very short, faded fragment of a beep after the tap (audio already in the output buffer), never a full beep. (DECISIONS §27.3)
 - [ ] **Thorough dial usability.** The dial works with a finger, with the Louder/Quieter buttons and with TalkBack custom actions, and shows no numbers.
 - [ ] **Timing.** Quick takes about 6-8 minutes and Thorough about 7-9 minutes including calibration and the channel check. Record the actual times. (DECISIONS §18, §23)
 - [ ] **Test-retest.** Two **Thorough** runs in the same session with the same headset. Expected: at least 90 % of points within +-10 dB. (SPEC §7.3, §9)
