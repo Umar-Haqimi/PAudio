@@ -250,11 +250,13 @@ are kept in the order they were written (the oldest "Next" / "Open issues" lists
 - Finished from session 3's partial patch (`docs/wip/` removed). Every item of the round-2 review fixed, each with a test that fails when the fix is reverted (`ReviewRound3Test`, `ReviewRound3UiTest`):
   - the `SessionGate` lock no longer leaks when a cancellation lands right after it was granted (it made every later test end "previous test is still closing" until the process died);
   - Quick publishes the idle screen of the current engine before every gap, so nothing changes at the onset after a resume or a Redo;
-  - the TalkBack acknowledgement blank lasts 150 ms (Compose's accessibility events are batched every 100 ms), so the same answer twice is announced twice;
+  - two live-region slots take turns for the TalkBack acknowledgement, so the same answer twice is announced twice, with no added delay (a first 150 ms-blank version was replaced after the review: it pushed speech into the next tone);
+  - a stop (Home / screen-off) while Start's checks run no longer lets the test start in the background (review finding, pre-existing);
   - signals carry `stimulusSeq`; the UI drops a haptic/announcement that another stimulus has overtaken (main-thread stall);
   - `SessionState.RetrySaving`: Back during a save retry asks "Leave without saving?";
   - `AppForeground` (`ProcessLifecycleOwner`, new catalog entry `androidx-lifecycle-process`) collected by the ViewModel closes the rotation-then-screen-off gap;
   - the channel-check guard waits for silence, so it counts from the next beep's own onset;
   - `ScriptedTone`: tail generation guard, `leadMs`, `onsets`.
 - SPEC F6, F7, §4 frequency-wave progress and the Quick detail updated (Quick no-cue rules, 200 ms minimum reaction time).
+- Independent Opus review: **approve, no MUST-FIX**; its two SHOULD-FIXes and the NITs fixed in a follow-up commit (DECISIONS §27.2). Its probes confirmed the gate-lock, Quick-onset and stale-signal tests fail when their fix is reverted.
 - Container note: Maven Central rate-limited this sandbox persistently (HTTP 429); a container-local Gradle init script resolving through Google's Maven Central mirror got the builds through (HANDOFF §5). Nothing in the repo depends on it.

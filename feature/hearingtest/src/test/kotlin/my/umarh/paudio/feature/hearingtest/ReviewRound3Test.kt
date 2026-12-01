@@ -149,10 +149,14 @@ class ReviewRound3Test {
         rig.session.start()
         advanceUntil { (rig.session.state.value as? SessionState.Paused)?.reason == PauseReason.UNRELIABLE }
         guessing.set(false)
+        val beforeRedo = states.size
         rig.session.redoTest()
         val opened = states.count { it is SessionState.Testing && it.trialOpen }
         advanceUntil { states.count { s -> s is SessionState.Testing && s.trialOpen } >= opened + 8 }
         rig.session.cancelAndJoin()
+        // The fresh run's first onset shows 1 kHz ("nothing answered yet"), not the discarded run's last frequency.
+        val firstOnset = states.drop(beforeRedo).filterIsInstance<SessionState.Testing>().first { it.trialOpen }
+        assertThat(firstOnset.frequencyHz).isEqualTo(TestSession.CHECK_FREQ_HZ)
         assertThat(correctedRepublishes(states)).isAtLeast(1) // the fresh engine's progress was published early
         assertOnsetsChangeNothingVisible(states)
     }
@@ -261,6 +265,39 @@ class ReviewRound3Test {
             assertThat((paused as SessionState.Paused).reason).isEqualTo(PauseReason.BACKGROUNDED)
             vm.currentSession!!.cancelAndJoin()
         }
+    }
+
+    // ---- review SHOULD-FIX: a stop while Start's checks run keeps the test from starting in the background ------
+
+    @Test
+    fun aStopDuringStartsChecksKeepsTheTestFromStartingInTheBackground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val rig = Rig.virtual(testScheduler, TestMode.QUICK, timed = true)
+        val vm = HearingTestViewModel(
+            requestedProfileId = null,
+            deps = rig.deps,
+            env = FakeEnvironmentChecks(EnvSnapshot(false, 0f, false, false)),
+            noise = CountingNoiseMeter(),
+            dispatchers = SessionDispatcherFactory { rig.sessionDispatcher },
+            randomSource = { Random(2) },
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { } }
+        vm.chooseMode(TestMode.QUICK)
+        runCurrent()
+        vm.startTest() // the page re-validation is queued on main...
+        vm.onStopped() // ...and Home is pressed before it ran: that stop finds no session to pause
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertThat(vm.currentSession).isNull()
+        assertThat(rig.trace.acquired.get()).isEqualTo(0)
+        assertThat(rig.tone.openCount.get()).isEqualTo(0)
+        // back in the app, Start works as usual
+        vm.onStarted()
+        vm.startTest()
+        runCurrent()
+        assertThat(vm.currentSession).isNotNull()
+        vm.currentSession!!.cancelAndJoin()
     }
 
     // ---- NIT: ScriptedTone's lagging tail never clears a newer stimulus' flag -----------------------------------

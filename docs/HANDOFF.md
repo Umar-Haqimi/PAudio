@@ -1,92 +1,57 @@
 # PAudio — Handoff note
 
-> Written by the orchestrating Claude session at the end of session 3 (stopped at the user's usage limit while
-> M9a review round 3 was in progress; see §1.2 to resume it). Read this first, then `SPEC.md` (source of
-> truth), `docs/DECISIONS.md` (decisions that override the spec where upstream code or measurement disagrees) and
-> `docs/PROGRESS.md` (per-milestone details).
-> Branch: `ccr-3fc57dcb-jfyrv1`. Everything listed as merged is pushed.
+> Written by the orchestrating Claude session at the end of session 4 (M9a review round 3 finished, independently
+> reviewed and fixed). Read this first, then `SPEC.md` (source of truth), `docs/DECISIONS.md` (decisions that
+> override the spec where upstream code or measurement disagrees) and `docs/PROGRESS.md` (per-milestone details).
+> Branch: `ccr-06cc333a-z08xa0` (session 3 worked on `ccr-3fc57dcb-jfyrv1`; this branch continues from its tip).
+> Everything listed as merged is pushed.
 
 ## 1. Where things stand
 
-Every milestone M0–M13 has code merged. Every review finding from sessions 2 and 3 is fixed or explicitly deferred
-(§1.3), **except the M9a round-3 items in §1.2**. Those are partly done as an uncommitted patch. After them, what
-remains is the on-device checklist (`docs/HARDWARE_TEST.md`) and small polish.
+Every milestone M0–M13 has code merged, and every review finding from sessions 2–4 is fixed or explicitly deferred
+(§1.3). What remains is the on-device checklist (`docs/HARDWARE_TEST.md`) and optional polish (§3).
 
 | Milestone | State | Reviews |
 |---|---|---|
 | M0–M8b, M9b–M11, M13 | ✅ merged (sessions 1–2) | see `docs/PROGRESS.md` |
-| M9a Hearing-test flow | ✅ merged; all session-2 findings fixed (DECISIONS §27), review round 2 fixed (§27.1) | round 1 approved (no MUST-FIX); round 2: see §1.2 |
-| M12 Hardening | ✅ merged; reviewed this session: approve, no MUST-FIX. Both SHOULD-FIXes fixed (logging guard §29, trap 5 pinned §27) | ✅ |
+| M9a Hearing-test flow | ✅ merged; session-2 findings (DECISIONS §27), round 2 (§27.1) and round 3 (§27.2) fixed | round 1 approved; round 2 requested changes (no MUST-FIX); round 3: **approve, no MUST-FIX**, its 2 SHOULD-FIXes and NITs fixed (§1.2) |
+| M12 Hardening | ✅ merged; reviewed in session 3: approve, no MUST-FIX. Both SHOULD-FIXes fixed (logging guard §29, trap 5 pinned §27) | ✅ |
 | Session-3 polish | ✅ merged (§28): deferred volume restore, Results redo profileId, `:data` transactions, `:app` tests, Samsung mono, `gen_all.py --check` | reviewed by the orchestrator (one hearing-safety fix sent back and fixed) |
 | Preference re-entry bug (user-reported) | ✅ merged (§24.1): re-entry opens on fine-tune, "Redo the A/B test", settings-only save | reviewed by the orchestrator |
 
 ### 1.1 State at handoff
-- **APK:** the user was sent a debug APK built from `1810781`: everything merged, without the round-3 patch. To
-  rebuild it, run `./gradlew :app:assembleDebug`; the output is `app/build/outputs/apk/debug/app-debug.apk`.
-- Whole-project `./gradlew check` passes on the merged tree (`4552e35` and later); `verifyFeatureBoundaries` passes
-  alone; `:app:assembleDebug` builds. The trap table (DECISIONS §26.3) reads **19 pinned, 1 device-only (#13),
+- **APK:** the last APK the user received was built in session 3 from `1810781` (before round 3). To rebuild, run
+  `./gradlew :app:assembleDebug`; the output is `app/build/outputs/apk/debug/app-debug.apk`.
+- Verified in session 4 on the round-3 tree: `:feature:hearingtest:check` (with lint) and `:audio:tone:check`
+  (164 tests), `verifyNoSensitiveLogging`, `:app:verifyPermissions`, `:app:assembleDebug`, and
+  `verifyFeatureBoundaries` alone. The trap table (DECISIONS §26.3) still reads **19 pinned, 1 device-only (#13),
   0 gaps**.
-- **What changed for users this session:**
-  - **Hearing test:**
-    - No double sessions on a double-tapped Start, and no stuck Paused screen.
-    - Haptics and announcements only in silence.
-    - Answers count only from 200 ms after a tone reaches the playback head.
-    - **No visual timing cue in Quick.** This was the spec owner's decision; SPEC was updated (§27.1).
-    - A failed save offers Retry, and Back asks before discarding.
-    - The save is one transaction.
-  - **Volume:** leaving a test while the headset is unplugged never writes to the speaker. The original volume
-    returns when the same headset type reconnects, and is never raised if it was lowered during the test.
-  - **Preference test:** opening it again goes straight to fine-tune.
+- **What changed for users in session 4** (hearing test):
+  - A test can no longer get stuck "still closing" for good after an Exit at the wrong moment.
+  - In Quick, nothing on screen changes when a tone starts, also right after Continue or Redo.
+  - TalkBack says "Heard" again when you give the same answer twice, without speaking later than before.
+  - A haptic that arrives too late (busy phone) is dropped instead of landing on the next tone.
+  - Back while a failed save is being retried asks "Leave without saving?".
+  - Rotate then screen-off, or Home right after Start: the test pauses / does not start in the background.
 
-### 1.2 Review of M9a round 2
-Independent review of round 2 (`641d78f..2caf5e9`, merged as `4552e35`): **request changes, no MUST-FIX**. The
-P0 order was verified, and 108 + 45 tests passed on a forced rerun. Round 3 (§27.2) was sent to the implementer to
-fix these items. **The implementer was stopped part-way through round 3.** Its uncommitted, untested work is saved in
-`docs/wip/m9a-round3-partial.patch`, made against `1810781` (this branch's tip at the time). Unless a
-"Merge M9a review round 3" commit is in `git log`, the items below are still open.
+### 1.2 M9a review round 3 (session 4)
+Session 3 stopped part-way through round 3 and left a partial patch; session 4 applied it, finished every item with a
+test, and revert-probed each test (DECISIONS §27.2). Two first-attempt tests were vacuous (passed with the fix
+reverted): the gate-lock test (the real leak is a cross-thread cancel; now reproduced with an injectable gate
+`Mutex`) and the RetrySaving test (could hang instead of fail); both were rewritten and re-probed.
 
-**Status of the partial patch.** It touches `TestSession.kt`, `SessionState.kt` and `SessionScreens.kt`. It is not
-compiled or tested, so other call sites of the changed signals may still need updating.
-- Done in code, no tests:
-  - item 1, the gate-lock release: `holdsLock` checked on the catch and timeout paths;
-  - item 2, publishing the idle Quick UI before every gap;
-  - the channel-check wait-for-silence before the guard;
-  - the new `SessionState.RetrySaving` (Back during a save retry should ask "Leave without saving?"; the screen-side
-    Back handling is still to check);
-  - a `stimulusSeq` counter, emitted on `SessionSignal`.
-- Not started: the UI half of the late-haptic fix (drop a signal whose `stimulusSeq` is older than the session's
-  current one), item 3 (TalkBack), item 4 (SPEC), `lifecycle-process`, the `ScriptedTone` tail fix, the §27.2
-  DECISIONS entry, and **every test**.
-
-To resume:
-1. `git apply docs/wip/m9a-round3-partial.patch`.
-2. Finish the open items, with a test for each fix (each must fail when its fix is reverted).
-3. Write DECISIONS §27.2.
-4. Delete `docs/wip/`.
-5. Verify, then get an independent review.
+Independent Opus review of `57c1d5f`: **approve, no MUST-FIX**; 119 module tests passed; its own probes confirmed the
+gate-lock, Quick-onset and stale-signal tests fail when their fix is reverted. Its findings, all fixed in the
+follow-up commit:
+- SHOULD-FIX: the first TalkBack fix (a 150 ms blank) pushed speech into the next tone on short gaps (~3 % → ~19 % of
+  trials). Replaced by two live-region slots that take turns (no added delay).
+- SHOULD-FIX (pre-existing): Home during Start's page checks let the session start in the background. The ViewModel
+  now remembers the stop and does not start.
+- NITs: Redo shows 1 kHz, not the discarded run's frequency; one assertion that proved nothing made meaningful; the
+  remaining stale-check race documented in code; the Continue flash accepted (not onset-locked).
 
 Verify commands: `:feature:hearingtest:check :audio:tone:check`, `verifyNoSensitiveLogging`, the permissions guard,
 `:app:assembleDebug`, then `verifyFeatureBoundaries` alone.
-
-Open items:
-1. **Gate lock leak** (`TestSession.kt` ~374). `withTimeoutOrNull { mutex.lock(owner) }`: a cancel or timeout right
-   after `lock()` returns leaves the `@Singleton` mutex held, so every later test ends PREVIOUS_SESSION_BUSY until
-   the process dies. A probe confirmed it. Fix: unlock if `holdsLock(owner)` on the null and catch paths.
-2. **Quick onset cue after resume or Redo.** `afterPause` republishes stale progress, so the progress drops exactly at
-   the next onset. A probe confirmed it. Fix: publish `quickUi(engine, shownFreq, false)` before the gap whenever it
-   differs from the current state.
-3. **TalkBack acknowledgement skipped on repeated identical answers.** The one-frame blank is lost in Compose's
-   100 ms semantics diff window. Fix: blank for 150 ms or more, or make consecutive texts differ.
-4. **SPEC lines 206 (F7), 244, 263/265 and F6** still describe the trial-locked wave, the current frequency, and
-   "a response during the stimulus counts". Add the Quick exceptions and the 200 ms minimum.
-5. **NITs:**
-   - the channel-check guard can start writer lead + ramp early, not 25 ms;
-   - the rotation mitigation almost never fires, so add `lifecycle-process`/`ProcessLifecycleOwner` (authorized);
-   - a deferred haptic can mark a trial after a main-thread stall;
-   - Back during `retrySave` shows "Stop the test?";
-   - `ScriptedTone.dropPlaying` tail race;
-   - docs only: an early tap under 200 ms leaves the trial open with no feedback, and a Bluetooth re-tap is only
-     usually rejected.
 
 ### 1.3 Known gaps and deferred items (lower priority)
 - **Hearing test:**
@@ -222,6 +187,13 @@ Open items:
     `SendMessage` and tell it to inspect its uncommitted diff first.
   - **Cached checks:** a merged tree whose `check` comes back in under a minute is Gradle's build cache reusing
     worktree results with identical inputs. That is valid, but force `--rerun` when you need real test counts.
+- **Session-4 lessons:**
+  - **Never `./gradlew --stop` while an agent builds:** daemons are shared per user, so it kills the agent's build too.
+  - **Script the revert probes** (revert one fix, run only its tests, expect FAIL, restore): two of ten first-attempt
+    tests were vacuous, and a reverted fix can also make a test *hang* (a `NonCancellable` wait behind a failed
+    assertion); open such gates before asserting.
+  - **Reviewer in a worktree at a local commit:** commit locally first, then spawn the reviewer with worktree isolation;
+    both can build in parallel (`--max-workers=1` for the reviewer).
 - **Parallelism.** Parallel agents get disjoint directories. `docs/PROGRESS.md` and `DECISIONS.md` are append-only,
   so merge conflicts there are "keep both sides"; check the section numbering afterwards.
 

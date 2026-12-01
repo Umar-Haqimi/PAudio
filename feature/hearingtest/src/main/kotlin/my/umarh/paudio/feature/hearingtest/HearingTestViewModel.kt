@@ -148,6 +148,9 @@ class HearingTestViewModel internal constructor(
      */
     private val starting = MutableStateFlow(false)
 
+    /** Last lifecycle report: the UI is stopped (activity ON_STOP or process stop) and not started again. Main only. */
+    private var uiStopped = false
+
     /** The running session (tests only). */
     internal val currentSession: TestSession? get() = session
 
@@ -304,6 +307,10 @@ class HearingTestViewModel internal constructor(
                 if (blockersOf(verdict, deps.devices.current.value).isNotEmpty()) return@launch
                 // The user may have left the page while the checks ran.
                 if (stage.value != prep || session != null) return@launch
+                // ...or left the app (Home / screen off during the checks): that stop found no session to pause, so
+                // starting now would play the test in the background. Stay on the pre-test page instead; no check
+                // can race this one (both run on main and nothing suspends between it and launchSession).
+                if (uiStopped) return@launch
                 launchSession(prep.mode)
             } finally {
                 starting.value = false
@@ -364,9 +371,16 @@ class HearingTestViewModel internal constructor(
         viewModelScope.launch { s.retrySave(useActiveProfile = true) }
     }
 
-    fun onStopped() = session?.onBackgrounded() ?: Unit
+    /** The screen's activity or the whole app was stopped (main thread). Remembered for a session not started yet. */
+    fun onStopped() {
+        uiStopped = true
+        session?.onBackgrounded()
+    }
 
-    fun onStarted() = session?.onForegrounded() ?: Unit
+    fun onStarted() {
+        uiStopped = false
+        session?.onForegrounded()
+    }
 
     /** Back / exit confirmed: tears the session down (cleanup runs on the session thread). */
     override fun abort() {

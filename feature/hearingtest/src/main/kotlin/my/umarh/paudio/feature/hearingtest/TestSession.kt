@@ -958,6 +958,7 @@ class TestSession(
         while (true) {
             redoRequested.set(false)
             unreliableAcknowledged.set(false)
+            quickShownFreq = CHECK_FREQ_HZ // a Redo starts over: nothing answered yet in this run (1 kHz, like the first)
             val run = QuickRun(QuickTestEngine(cal.lRefDbfs, Random(rng.nextLong())))
             quickLoop(run)
             if (redoRequested.get()) continue

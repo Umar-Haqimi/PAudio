@@ -104,8 +104,6 @@ class Trap20UiTest {
         playing = false
         rule.waitForIdle()
         assertThat(haptics.events).hasSize(1)
-        // the announcement follows the haptic after the blank that makes repeats audible to TalkBack (§27.2)
-        rule.mainClock.advanceTimeBy(ACK_BLANK_MS + 50)
         rule.onNodeWithContentDescription(heard).assertExists()
     }
 }

@@ -130,6 +130,7 @@ internal object Tags {
     const val SAVE_ACTIVE = "ht_save_active"
     const val EXIT_DIALOG = "ht_exit_dialog"
     const val LEAVE_UNSAVED_DIALOG = "ht_leave_unsaved_dialog"
+    val ACK_SLOTS = listOf("ht_ack_0", "ht_ack_1")
 }
 
 @Composable
@@ -225,7 +226,13 @@ internal fun HearingTestContent(
     // session emits signals only in silence; the UI additionally waits for silence in case a signal is collected
     // late (after the next stimulus started), so neither ever coincides with a stimulus.
     val haptics = LocalHapticFeedback.current
-    var ack by remember { mutableStateOf("") }
+    // Two live-region slots that take turns: each acknowledgement goes into the slot that is NOT showing text and the
+    // other is cleared in the same snapshot. The same text twice is then still a change on a node, which Compose
+    // reports (its accessibility events diff the tree against the last one sent, batched every 100 ms), with no delay
+    // before the announcement. A blank-then-text in one node needs the blank to outlast that window, which pushed the
+    // speech ~150 ms later and into the next stimulus on short gaps (trap #20, DECISIONS §27.2).
+    var ackSlots by remember { mutableStateOf(listOf("", "")) }
+    var ackSlot by remember { mutableStateOf(1) }
     val heardText = stringResource(R.string.hearingtest_ack_heard)
     val notHeardText = stringResource(R.string.hearingtest_ack_not_heard)
     val confirmedText = stringResource(R.string.hearingtest_ack_confirmed)
@@ -240,6 +247,8 @@ internal fun HearingTestContent(
         }
         // Another stimulus has started since the session emitted this signal (the main thread stalled long enough
         // for a whole gap to pass): firing now would mark THAT stimulus, so the acknowledgement is dropped instead.
+        // (A stimulus queued between this check and the haptic can still meet it within the writer lead; that needs
+        // a > 400 ms stall landing at exactly that moment and cannot be excluded without a lock across threads.)
         fun stale(s: SessionSignal): Boolean = (liveSeq?.invoke() ?: Long.MIN_VALUE) > s.stimulusSeq
         signals.collect { s ->
             awaitSilence()
@@ -254,16 +263,10 @@ internal fun HearingTestContent(
                     confirmedText
                 }
             }
-            // Blank first, so the same text twice is still announced. Compose sends accessibility events for a
-            // changed semantics tree at most every 100 ms and compares against the last tree it sent: a blank shorter
-            // than that window is merged away and two identical answers in a row give one announcement. Nothing here
-            // is tied to a trial onset (the old "clear when the next trial opens" was a trial-locked change).
-            ack = ""
-            delay(ACK_BLANK_MS)
-            // The blank took time: the same trap #20 / staleness rules apply again right before the announcement.
-            awaitSilence()
-            if (stale(s)) return@collect
-            ack = text
+            // Nothing here is tied to a trial onset (the old "clear when the next trial opens" was trial-locked).
+            val next = 1 - ackSlot
+            ackSlots = if (next == 0) listOf(text, "") else listOf("", text)
+            ackSlot = next
         }
     }
 
@@ -277,14 +280,17 @@ internal fun HearingTestContent(
             is HearingTestUiState.Active -> SessionScreen(state.session, stimulusPlaying, actions, onBack)
         }
         // Announced politely, and only ever changed after a response (never while a stimulus plays).
-        Box(
-            Modifier
-                .size(1.dp)
-                .semantics {
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = ack
-                },
-        )
+        ackSlots.forEachIndexed { i, text ->
+            Box(
+                Modifier
+                    .size(1.dp)
+                    .testTag(Tags.ACK_SLOTS[i])
+                    .semantics {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = text
+                    },
+            )
+        }
     }
 
     if (showLeaveUnsaved) {
@@ -330,13 +336,6 @@ internal fun HearingTestContent(
 }
 
 private const val LIVE_SILENCE_POLL_MS = 16L
-
-/**
- * How long the acknowledgement stays blank before its new text: longer than Compose's 100 ms accessibility-event
- * window (`SendRecurringAccessibilityEventsIntervalMillis`) plus a frame, so the blank is always sent and an identical
- * text after it is a change TalkBack announces. Well inside the shortest Quick gap (400 ms).
- */
-internal const val ACK_BLANK_MS = 150L
 
 /** UI click sounds would contaminate the test (trap #20): off for the whole flow while composed. */
 @Composable

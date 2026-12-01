@@ -6,10 +6,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -88,27 +92,24 @@ class ReviewRound3UiTest {
         rule.mainClock.advanceTimeBy(100)
         seq = 6
         playing = false
+        // Deliver the writes to the composition now (a test-thread write is otherwise applied at the next idle check,
+        // which would let a stale haptic slip past this assertion and fire later).
+        Snapshot.sendApplyNotifications()
         rule.mainClock.advanceTimeBy(400)
         assertThat(haptics.events).isEmpty()
         rule.onNodeWithContentDescription(heard).assertDoesNotExist()
 
-        // A current signal fires; one overtaken during the blank gets its haptic but no announcement.
+        // A current signal fires, haptic and announcement.
         signals.tryEmit(SessionSignal.Responded(heard = true, stimulusSeq = 6))
         rule.mainClock.advanceTimeBy(400)
         assertThat(haptics.events).hasSize(1)
         rule.onNodeWithContentDescription(heard).assertExists()
-        signals.tryEmit(SessionSignal.Responded(heard = false, stimulusSeq = 6))
-        rule.mainClock.advanceTimeBy(48)
-        assertThat(haptics.events).hasSize(2)
-        seq = 7 // the next stimulus started inside the blank
-        rule.mainClock.advanceTimeBy(400)
-        rule.onNodeWithContentDescription(context.getString(R.string.hearingtest_ack_not_heard)).assertDoesNotExist()
     }
 
-    // ---- TalkBack: the same acknowledgement twice is announced twice --------------------------------------------
+    // ---- TalkBack: the same acknowledgement twice is announced twice, with no added delay ------------------------
 
     @Test
-    fun theBlankBeforeARepeatedAcknowledgementOutlastsComposesAccessibilityWindow() {
+    fun aRepeatedAcknowledgementLandsOnTheOtherLiveRegionAtOnce() {
         val signals = MutableSharedFlow<SessionSignal>(extraBufferCapacity = 4)
         val heard = context.getString(R.string.hearingtest_ack_heard)
         rule.mainClock.autoAdvance = false
@@ -120,16 +121,22 @@ class ReviewRound3UiTest {
                 )
             }
         }
+        fun slot(i: Int) = rule.onNodeWithTag(Tags.ACK_SLOTS[i])
+        fun says(text: String) = SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(text))
         rule.mainClock.advanceTimeBy(100)
         signals.tryEmit(SessionSignal.Responded(heard = true, stimulusSeq = 1))
-        rule.mainClock.advanceTimeBy(400)
-        rule.onNodeWithContentDescription(heard).assertExists()
-        // The same answer again: the blank must still be in the tree after Compose's 100 ms event window (plus a
-        // frame), or the event diff sees "Heard" -> "Heard" and TalkBack says nothing.
+        rule.mainClock.advanceTimeBy(32)
+        slot(0).assert(says(heard))
+        slot(1).assert(says(""))
+        // The same answer again: within two frames (no blank, no delay) it is a change on the OTHER node, which the
+        // accessibility diff reports; the same node going "Heard" -> "Heard" would be no change at all.
         signals.tryEmit(SessionSignal.Responded(heard = true, stimulusSeq = 2))
-        rule.mainClock.advanceTimeBy(120)
-        rule.onNodeWithContentDescription(heard).assertDoesNotExist()
-        rule.mainClock.advanceTimeBy(200)
-        rule.onNodeWithContentDescription(heard).assertExists()
+        rule.mainClock.advanceTimeBy(32)
+        slot(1).assert(says(heard))
+        slot(0).assert(says(""))
+        signals.tryEmit(SessionSignal.Responded(heard = true, stimulusSeq = 3))
+        rule.mainClock.advanceTimeBy(32)
+        slot(0).assert(says(heard))
+        slot(1).assert(says(""))
     }
 }
