@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -161,6 +160,7 @@ internal fun HearingTestScreen(
         onBack = onBack,
         // Read live at fire time from the session (not the recomposed copy, which lags if the main thread stalls).
         isStimulusAudibleNow = viewModel::isStimulusAudibleNow,
+        stimulusSeqNow = viewModel::stimulusSeqNow,
     )
 }
 
@@ -200,6 +200,8 @@ internal fun HearingTestContent(
     onBack: () -> Unit,
     /** Live "is a stimulus audible now" read at haptic/announcement time; defaults to [stimulusPlaying]. */
     isStimulusAudibleNow: (() -> Boolean)? = null,
+    /** Live count of stimuli started so far; a signal carrying an older count is dropped (null: never stale). */
+    stimulusSeqNow: (() -> Long?)? = null,
 ) {
     SuppressSoundEffects()
     var showExit by remember { mutableStateOf(false) }
@@ -209,8 +211,9 @@ internal fun HearingTestContent(
 
     val handleBack: () -> Unit = {
         when {
-            // The finished test is only in memory: leaving discards it, so ask first.
-            session is SessionState.SaveFailed -> showLeaveUnsaved = true
+            // The finished test is only in memory (also while a retry is storing it): leaving discards it, so ask
+            // first. "Stop the test?" would be wrong here: the test is over and nothing plays any more.
+            session is SessionState.SaveFailed || session is SessionState.RetrySaving -> showLeaveUnsaved = true
             state is HearingTestUiState.ModeChoice || terminal -> onBack()
             state is HearingTestUiState.Prep -> actions.backToModeChoice()
             else -> showExit = true
@@ -228,25 +231,38 @@ internal fun HearingTestContent(
     val confirmedText = stringResource(R.string.hearingtest_ack_confirmed)
     val playingNow by rememberUpdatedState(stimulusPlaying)
     val liveAudible by rememberUpdatedState(isStimulusAudibleNow)
+    val liveSeq by rememberUpdatedState(stimulusSeqNow)
     LaunchedEffect(signals) {
-        signals.collect { s ->
+        suspend fun awaitSilence() {
             snapshotFlow { playingNow }.first { !it }
             // The recomposed flag can lag (a stalled main thread): re-check the live source right before firing.
             while (liveAudible?.invoke() == true) delay(LIVE_SILENCE_POLL_MS)
+        }
+        // Another stimulus has started since the session emitted this signal (the main thread stalled long enough
+        // for a whole gap to pass): firing now would mark THAT stimulus, so the acknowledgement is dropped instead.
+        fun stale(s: SessionSignal): Boolean = (liveSeq?.invoke() ?: Long.MIN_VALUE) > s.stimulusSeq
+        signals.collect { s ->
+            awaitSilence()
+            if (stale(s)) return@collect
             val text = when (s) {
                 is SessionSignal.Responded -> {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                     if (s.heard) heardText else notHeardText
                 }
-                SessionSignal.RunConfirmed -> {
+                is SessionSignal.RunConfirmed -> {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     confirmedText
                 }
             }
-            // Blank for one frame first, so the same text twice is still announced. Nothing here is tied to a
-            // trial onset (the old "clear when the next trial opens" was a trial-locked semantics change).
+            // Blank first, so the same text twice is still announced. Compose sends accessibility events for a
+            // changed semantics tree at most every 100 ms and compares against the last tree it sent: a blank shorter
+            // than that window is merged away and two identical answers in a row give one announcement. Nothing here
+            // is tied to a trial onset (the old "clear when the next trial opens" was a trial-locked change).
             ack = ""
-            withFrameNanos { }
+            delay(ACK_BLANK_MS)
+            // The blank took time: the same trap #20 / staleness rules apply again right before the announcement.
+            awaitSilence()
+            if (stale(s)) return@collect
             ack = text
         }
     }
@@ -314,6 +330,13 @@ internal fun HearingTestContent(
 }
 
 private const val LIVE_SILENCE_POLL_MS = 16L
+
+/**
+ * How long the acknowledgement stays blank before its new text: longer than Compose's 100 ms accessibility-event
+ * window (`SendRecurringAccessibilityEventsIntervalMillis`) plus a frame, so the blank is always sent and an identical
+ * text after it is a change TalkBack announces. Well inside the shortest Quick gap (400 ms).
+ */
+internal const val ACK_BLANK_MS = 150L
 
 /** UI click sounds would contaminate the test (trap #20): off for the whole flow while composed. */
 @Composable

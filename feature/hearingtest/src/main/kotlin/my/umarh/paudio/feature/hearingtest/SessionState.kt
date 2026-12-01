@@ -121,6 +121,9 @@ sealed interface SessionState {
 
     data object Saving : SessionState
 
+    /** A retry after [SaveFailed] is storing the test (no audio held; Back asks "Leave without saving?"). */
+    data object RetrySaving : SessionState
+
     /** Terminal; emitted only after the stream is closed, the volume restored and the bypass token released. */
     data class Finished(val testId: Long) : SessionState
 
@@ -139,12 +142,16 @@ sealed interface SessionState {
 
 /** No more audio, volume, focus or bypass is held in this state (the session's cleanup has run). */
 internal val SessionState.isAfterCleanup: Boolean
-    get() = this is SessionState.Finished || this is SessionState.Aborted || this is SessionState.SaveFailed
+    get() = this is SessionState.Finished || this is SessionState.Aborted || this is SessionState.SaveFailed ||
+        this is SessionState.RetrySaving
 
 /** One-off signals for haptics / accessibility, emitted only AFTER the stimulus has stopped (SPEC §2.2 #20). */
 sealed interface SessionSignal {
-    data class Responded(val heard: Boolean) : SessionSignal
+    val stimulusSeq: Long
+
+    /** [stimulusSeq]: [TestSession.stimulusSeq] at emission (a newer value at fire time means: drop it). */
+    data class Responded(val heard: Boolean, override val stimulusSeq: Long = 0) : SessionSignal
 
     /** A Thorough run was confirmed. */
-    data object RunConfirmed : SessionSignal
+    data class RunConfirmed(override val stimulusSeq: Long = 0) : SessionSignal
 }

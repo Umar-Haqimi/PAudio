@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -112,6 +113,7 @@ class HearingTestViewModel internal constructor(
     private val noise: NoiseMeter,
     private val dispatchers: SessionDispatcherFactory,
     private val randomSource: () -> Random,
+    appForeground: AppForeground = AppForeground.Always,
 ) : ViewModel(), HearingTestActions {
 
     @Inject
@@ -121,6 +123,7 @@ class HearingTestViewModel internal constructor(
         env: EnvironmentChecks,
         noise: NoiseMeter,
         dispatchers: SessionDispatcherFactory,
+        appForeground: AppForeground,
     ) : this(
         requestedProfileId = savedStateHandle.toRoute<HearingTestRoute>().profileId,
         deps = deps,
@@ -128,6 +131,7 @@ class HearingTestViewModel internal constructor(
         noise = noise,
         dispatchers = dispatchers,
         randomSource = { Random.Default },
+        appForeground = appForeground,
     )
 
     private val stage = MutableStateFlow<Stage>(Stage.ModeChoice)
@@ -155,6 +159,15 @@ class HearingTestViewModel internal constructor(
     /** Haptic / announcement triggers; emitted only after a stimulus has stopped (SPEC §2.2 #20). */
     val signals: SharedFlow<SessionSignal> = _signals
 
+    init {
+        // The screen's activity observer misses a stop that happens while no activity is composed (rotation, then
+        // screen-off before the recreated activity registers). The process lifecycle does not: it is collected here,
+        // in the ViewModel that survives the rotation (DECISIONS §27.2). Stops only; ON_START stays with the screen.
+        viewModelScope.launch {
+            appForeground.foreground().distinctUntilChanged().collect { fg -> if (!fg) onStopped() }
+        }
+    }
+
     /**
      * The running session's [TestSession.pulseAudible]: pulses the hear button / wave; haptics wait while true (the
      * dial's deferred tick fires when it drops). False without a session.
@@ -169,6 +182,12 @@ class HearingTestViewModel internal constructor(
      * StateFlow is collected on main and lags when it stalls). Used right before a haptic / announcement fires.
      */
     fun isStimulusAudibleNow(): Boolean = session?.isPulseAudibleNow ?: false
+
+    /**
+     * Live count of stimuli the running session has started ([TestSession.stimulusSeq]); the UI drops a signal whose
+     * count is older (another stimulus started since, so a late haptic would mark it). Null without a session.
+     */
+    internal fun stimulusSeqNow(): Long? = session?.stimulusSeq
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<HearingTestUiState> = stage

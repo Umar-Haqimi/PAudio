@@ -51,7 +51,7 @@ internal fun SessionScreen(
             TestMode.THOROUGH -> ThoroughScreen(session, stimulusPlaying, actions)
         }
         is SessionState.Paused -> PausedScreen(session, actions)
-        SessionState.Saving, is SessionState.Finished -> Status(stringResource(R.string.hearingtest_saving))
+        SessionState.Saving, SessionState.RetrySaving, is SessionState.Finished -> Status(stringResource(R.string.hearingtest_saving))
         is SessionState.Aborted -> AbortedScreen(session, actions, onClose)
         is SessionState.SaveFailed -> SaveFailedScreen(session, actions, onClose)
     }

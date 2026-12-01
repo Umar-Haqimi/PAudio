@@ -114,7 +114,8 @@ class ReviewRound2Test {
         rig.session.dialLimit()
         advanceTimeBy(100)
         runCurrent()
-        assertThat(signals).containsExactly(SessionSignal.RunConfirmed)
+        assertThat(signals).hasSize(1)
+        assertThat(signals.single()).isInstanceOf(SessionSignal.RunConfirmed::class.java)
         rig.session.cancelAndJoin()
     }
 

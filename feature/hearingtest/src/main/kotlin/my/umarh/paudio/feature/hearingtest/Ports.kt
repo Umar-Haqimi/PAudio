@@ -48,6 +48,21 @@ interface TestPlatform {
     fun defaultProfileName(headsetName: String): String
 }
 
+/**
+ * Whether the app as a whole is in the foreground (any activity started), from `ProcessLifecycleOwner`. A
+ * configuration change is NOT a stop here (the process lifecycle waits ~700 ms before it reports one), which the
+ * activity lifecycle cannot tell reliably once its observer is gone. Collected by the ViewModel, which survives the
+ * rotation, so a screen-off right after a rotation pauses the test even before the new activity composed (§27.2).
+ */
+fun interface AppForeground {
+    fun foreground(): Flow<Boolean>
+
+    companion object {
+        /** Never reports a stop (tests that do not exercise backgrounding). */
+        val Always: AppForeground = AppForeground { kotlinx.coroutines.flow.flowOf(true) }
+    }
+}
+
 /** Creates the dedicated single-thread dispatcher the test engines run on (SPEC §5.3). */
 fun interface SessionDispatcherFactory {
     fun create(): CoroutineDispatcher
@@ -59,8 +74,8 @@ fun interface SessionDispatcherFactory {
  * can never share the singleton tone output / volume controller / focus monitor (DECISIONS §27).
  */
 @javax.inject.Singleton
-class SessionGate @javax.inject.Inject constructor() {
-    internal val mutex = Mutex()
+class SessionGate internal constructor(internal val mutex: Mutex) {
+    @javax.inject.Inject constructor() : this(Mutex())
 }
 
 /** Whether a test can be recorded for the current output / requested profile (blocking warning otherwise). */

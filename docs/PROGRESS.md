@@ -1,8 +1,9 @@
 # PAudio progress
 
-## Status at handoff (orchestrator)
-Merged: M0, M1, M2, M3, M4, M5, M6, M7a, M7b, M8a, M10. Not started: M7c, M8b, M9, M11, M12, M13.
-Pending reviews: Opus re-verify of M7a P0 fixes; Sonnet review of M10. See `docs/HANDOFF.md` for the plan.
+## Current status (session 4)
+Every milestone M0–M13 is merged, and M9a review round 3 is done (see the last section). What remains is the on-device
+checklist (`docs/HARDWARE_TEST.md`) and optional polish; see `docs/HANDOFF.md` §3. The per-milestone sections below
+are kept in the order they were written (the oldest "Next" / "Open issues" lists describe session 1).
 
 ## Done
 
@@ -245,6 +246,15 @@ Pending reviews: Opus re-verify of M7a P0 fixes; Sonnet review of M10. See `docs
 ## Preference re-entry opens on the fine-tune (DECISIONS 24.1)
 - Re-entering the preference test for a profile that already has one now lands on the fine-tune screen (saved strength and gains, curves, audio only while STARTED); first-timers still get the intro. New "Redo the A/B test" action restarts the wizard. A fine-tune-only session saves just the profile settings (`PreferenceData.saveSettings`, one transaction) and never inserts a test row. Fine-tune song chips now 48 dp wide. Entry labels left static (would need plumbing in home/profiles).
 
-## Session 3 — M9a review round 3 (IN PROGRESS, not merged)
-- The round-2 review (independent, no MUST-FIX) asked for: a gate-lock release on the cancel/timeout race; no Quick progress change at the onset after a resume or Redo; a TalkBack acknowledgement that survives Compose's 100 ms semantics window; the remaining SPEC lines; plus NITs (channel-check guard, `lifecycle-process`, late haptics, Back during a save retry, ScriptedTone tail).
-- The session ended at the user's usage limit with this work partly done. The uncommitted, untested patch is in `docs/wip/m9a-round3-partial.patch`; HANDOFF §1.2 lists what is done and what is open.
+## Session 4 — M9a review round 3 (DECISIONS §27.2)
+- Finished from session 3's partial patch (`docs/wip/` removed). Every item of the round-2 review fixed, each with a test that fails when the fix is reverted (`ReviewRound3Test`, `ReviewRound3UiTest`):
+  - the `SessionGate` lock no longer leaks when a cancellation lands right after it was granted (it made every later test end "previous test is still closing" until the process died);
+  - Quick publishes the idle screen of the current engine before every gap, so nothing changes at the onset after a resume or a Redo;
+  - the TalkBack acknowledgement blank lasts 150 ms (Compose's accessibility events are batched every 100 ms), so the same answer twice is announced twice;
+  - signals carry `stimulusSeq`; the UI drops a haptic/announcement that another stimulus has overtaken (main-thread stall);
+  - `SessionState.RetrySaving`: Back during a save retry asks "Leave without saving?";
+  - `AppForeground` (`ProcessLifecycleOwner`, new catalog entry `androidx-lifecycle-process`) collected by the ViewModel closes the rotation-then-screen-off gap;
+  - the channel-check guard waits for silence, so it counts from the next beep's own onset;
+  - `ScriptedTone`: tail generation guard, `leadMs`, `onsets`.
+- SPEC F6, F7, §4 frequency-wave progress and the Quick detail updated (Quick no-cue rules, 200 ms minimum reaction time).
+- Container note: Maven Central rate-limited this sandbox persistently (HTTP 429); a container-local Gradle init script resolving through Google's Maven Central mirror got the builds through (HANDOFF §5). Nothing in the repo depends on it.

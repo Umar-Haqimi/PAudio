@@ -114,14 +114,28 @@ class ScriptedTone(
     @Volatile var tailScope: kotlinx.coroutines.CoroutineScope? = null
     @Volatile var tailMs: Long = 0
 
+    /** Writer lead: [play] raises `playing` (and calls [onPlay]) only this long after it was called. */
+    @Volatile var leadMs: Long = 0
+
+    /** Clock for [onsets] (the test scheduler's virtual time). */
+    @Volatile var currentTimeMs: () -> Long = { 0L }
+
+    /** Time at which each stimulus reached the "head" (`playing` rose for it). */
+    val onsets: MutableList<Long> = CopyOnWriteArrayList()
+
+    /** Bumped by every [play]: a delayed tail drop belongs to one stimulus and must not clear a newer one's flag. */
+    private val playGeneration = java.util.concurrent.atomic.AtomicLong(0)
+
     private fun dropPlaying() {
         val sc = tailScope
         if (sc == null || tailMs <= 0) {
             _playing.value = false
         } else {
+            val gen = playGeneration.get()
             sc.launch {
                 delay(tailMs)
-                _playing.value = false
+                // A stimulus started within the tail owns the flag now (the old drop would cut it short mid-stimulus).
+                if (playGeneration.get() == gen) _playing.value = false
             }
         }
     }
@@ -152,8 +166,12 @@ class ScriptedTone(
         }
         played += stimulus
         val stop = CompletableDeferred<Unit>().also { stopSignal = it }
-        _playing.value = true
+        playGeneration.incrementAndGet()
         try {
+            // The writer lead: a queued stimulus reaches the playback head only after leadMs (the flag rises then).
+            if (leadMs > 0) delay(leadMs)
+            _playing.value = true
+            onsets += currentTimeMs()
             onPlay(stimulus)
             if (timed) {
                 val ms = stimulus.frames * 1000L / stimulus.sampleRate

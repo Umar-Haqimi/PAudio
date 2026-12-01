@@ -94,9 +94,6 @@ Open items:
     persisted).
   - **Channel check:** checks both ears, where the spec asks for one random ear (§23).
   - **Quick duration:** simulates at 7.3–8.2 min against the spec's ≤ 6 (unreachable, §18).
-  - **Rotation, then screen-off:** if the screen turns off before the recreated activity composes, a window of a few
-    hundred ms remains. Closing it fully needs `androidx.lifecycle:lifecycle-process` (`ProcessLifecycleOwner`)
-    added to the version catalog (§27.1).
   - **Thorough pulse period:** about 425 ms plus the writer lead, not sample-accurate (optional; §27.1).
   - **Live headset check:** it reads the device StateFlow, so a late `AudioDeviceCallback` can still race it.
   - **First-test calibration cache:** the first test's calibration is cached with listener = null, so a retest
@@ -187,13 +184,11 @@ Open items:
 
 ## 3. Remaining work (in order)
 
-1. **Finish M9a review round 3** (§1.2): apply `docs/wip/m9a-round3-partial.patch`, complete it with tests, get it
-   independently reviewed (an Opus reviewer is appropriate: P0/concurrency), then merge.
-2. Run the whole `docs/HARDWARE_TEST.md` checklist on a phone and fill in `docs/PLAYER_COMPAT.md`. New items this
-   session cover Bluetooth haptic latency, the Quick no-cue screen, re-tap, abort while unplugged, Samsung mono and
-   preference re-entry.
-3. Optional polish from §1.3:
-   - the `lifecycle-process` dependency for the rotation gap;
+1. Run the whole `docs/HARDWARE_TEST.md` checklist on a phone and fill in `docs/PLAYER_COMPAT.md`. Session-3 items
+   cover Bluetooth haptic latency, the Quick no-cue screen, re-tap, abort while unplugged, Samsung mono and preference
+   re-entry; session 4 added TalkBack's repeated acknowledgement, rotation then screen-off, and Back during a save
+   retry.
+2. Optional polish from §1.3:
    - the "Fine-tune your sound" entry label;
    - a sample-accurate Thorough period.
 
@@ -245,4 +240,15 @@ pip install numpy scipy                               # golden oracles
 ./gradlew -p build-logic test                         # logging-scanner tests
 python3 tools/golden/gen_all.py --check               # golden vectors match
 ```
-Maven Central intermittently returns 429 behind the proxy: retry.
+Maven Central intermittently returns 429 behind the proxy: retry. In session 4 it refused one large Robolectric jar
+(`nativeruntime-dist-compat`) on every retry; a container-local init script (not in the repo) fixed it by resolving
+through Google's mirror of Maven Central first:
+```bash
+mkdir -p ~/.gradle/init.d && cat > ~/.gradle/init.d/central-mirror.init.gradle.kts <<'EOF'
+beforeSettings {
+    dependencyResolutionManagement.repositories.maven("https://maven-central.storage-download.googleapis.com/maven2/")
+}
+EOF
+```
+Do not add a `pluginManagement` repository the same way: declaring one drops the implicit Gradle Plugin Portal that
+`build-logic` relies on (`kotlin-dsl` then fails to resolve).

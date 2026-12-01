@@ -9,11 +9,15 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import my.umarh.paudio.audio.tone.AudioFocusMonitor
 import my.umarh.paudio.audio.tone.FocusEvent
+import my.umarh.paudio.feature.hearingtest.AppForeground
 import my.umarh.paudio.feature.hearingtest.Clock
 import my.umarh.paudio.feature.hearingtest.FocusSource
 import my.umarh.paudio.feature.hearingtest.R
@@ -62,9 +66,17 @@ class AudioFocusSource @Inject constructor(private val monitor: AudioFocusMonito
     override val events: Flow<FocusEvent> get() = monitor.latest.filterNotNull()
 }
 
+/** `ProcessLifecycleOwner`: started while any activity of the app is started; a configuration change is not a stop. */
+class ProcessAppForeground @Inject constructor() : AppForeground {
+    override fun foreground(): Flow<Boolean> =
+        ProcessLifecycleOwner.get().lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class HearingTestBindsModule {
+    @Binds abstract fun appForeground(impl: ProcessAppForeground): AppForeground
+
     @Binds abstract fun testStore(impl: RepositoryTestStore): TestStore
 
     @Binds abstract fun platform(impl: AndroidTestPlatform): TestPlatform

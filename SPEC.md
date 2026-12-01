@@ -202,8 +202,8 @@ Record every final version and any library swap in `docs/DECISIONS.md` and `grad
 | F3 | Left/right channel check before calibration. A wrong answer → "Your earbuds may be swapped or in mono mode", then retry. |
 | F4 | Calibration ramp (1 kHz, binaural, ascending) → `L_ref`, auto-adjusting the system volume into the target window and locking it. Runs once per session and is reused within 30 min for the same headset and index. |
 | F5 | **Quick** hearing test: yes/no per stimulus, interleaved modified Hughson-Westlake staircases for 9 frequencies × 2 ears, ears alternating every trial, ~1 in 8 catch trials. |
-| F6 | **Thorough** hearing test: user-adjusted level (no numbers, randomized control offset), a descending and an ascending run per point, ears alternating after every frequency. |
-| F7 | Test progress as a wavy progress indicator whose **wavelength tracks the current test frequency** (long at 1 kHz → short at 14 kHz). |
+| F6 | **Thorough** hearing test: user-adjusted level (no numbers, randomized control offset), a descending and an ascending run per point, ears alternating after every frequency. A confirm counts only from 200 ms after the run's first pulse reached the playback head (minimum reaction time). |
+| F7 | Test progress as a wavy progress indicator whose **wavelength tracks the test frequency** (long at 1 kHz → short at 14 kHz): the current run's in Thorough; in Quick, the last *answered* trial's (the frequency of the trial being presented is never shown before its answer, and nothing on screen changes at a stimulus onset). |
 | F8 | Pause/resume on headset disconnect, volume change, audio-focus loss (calls) or app backgrounding, with clear copy. Resume restarts the interrupted staircase only. |
 | F9 | Results: animated **hearing butterfly**, reliability notes, and an asymmetry note when flagged. |
 | F10 | Results A/B: *Original* vs *Personalized*, loudness-matched, instant switching on the same playhead, using the bundled "Discipline" clip or **the user's own file** (SAF picker, no storage permission). |
@@ -241,7 +241,7 @@ Record every final version and any library swap in `docs/DECISIONS.md` and `grad
 
 Signature elements (implement in `:designsystem`):
 - **Morphing hear button:** a large `Cookie9Sided` button that softly pulses while a stimulus plays during calibration and the Thorough test (in the Quick test it stays visually steady: no timing cue) and springs into `Sunny` on press (Morph progress driven by a spring).
-- **Frequency-wave progress:** wavy linear progress where `wavelength = lerp(48.dp, 10.dp, log2(f/1000)/log2(14))` and amplitude eases in while a stimulus plays.
+- **Frequency-wave progress:** wavy linear progress where `wavelength = lerp(48.dp, 10.dp, log2(f/1000)/log2(14))` and amplitude eases in while a stimulus plays during the Thorough test (in the Quick test the amplitude stays steady and `f` is the last answered trial's frequency: no timing cue, see F7).
 - **Hearing butterfly:** the vertical axis is frequency (1 kHz at the bottom, 14 kHz at the top, log scale). The left wing is the left ear and the right wing the right ear, mirrored around the center. Wing half-width at f = `map(clamp(60 − HL_est, 0, 70))`. Closed Catmull-Rom paths filled with primary/tertiary containers at 70% alpha, drawn in with a 900 ms path-trim animation.
 - **Profile seed color:** hue = log-mapped frequency of the largest HL_est (1 kHz → 200°, 14 kHz → 340°, wrapped); chroma rises with asymmetry. Deterministic, stored on the profile.
 
@@ -260,12 +260,12 @@ Signature elements (implement in `:designsystem`):
      - Start each (ear, f) at `L_exp(f) + 20`, or at the other ear's threshold at that f + 15 if already known, clamped to ≤ L_max. If not heard, step +10 until heard, or censor at L_max.
      - Then: heard → −10, not heard → +5. Threshold = the lowest level with ≥2 "heard" among ≤3 ascending presentations at that level.
      - Max 15 trials per point. Fallback: mean of the last 4 reversal levels, flagged low-confidence.
-     - Stimulus: 3 pulses × 225 ms (including 25 ms ramps) with 200 ms gaps. A "heard" response during the stimulus ends it early (25 ms ramp-down). Then a random 400–1200 ms silence before the next trial.
+     - Stimulus: 3 pulses × 225 ms (including 25 ms ramps) with 200 ms gaps. Responses count only from **200 ms after the stimulus reached the playback head** (minimum reaction time; catch trials follow the same rule). Earlier taps are ignored silently and the trial stays open. A counted response during the stimulus ends it early (25 ms ramp-down). Then a random 400–1200 ms silence before the next trial.
      - Next trial: a random active staircase in the **opposite ear** from the previous trial (same ear only if the other ear is finished). Catch (silent) trials at probability 1/8, at least 1 per 10 trials.
-     - Buttons: "I heard it" (the morphing hear button) and "I didn't". A response during the stimulus counts.
+     - Buttons: "I heard it" (the morphing hear button) and "I didn't", both always enabled. A response during the stimulus counts once the 200 ms minimum reaction time has passed; taps between trials are ignored.
    - **Thorough detail (normative):**
      - For each f (random order) and each ear (alternating): a descending run starting at `L_exp + U(15, 25)`, then an ascending run starting at `L_exp − U(15, 25)`.
-     - A pulsed tone loops. The user drags a vertical "level dial" (1 dB per detent with a haptic tick; position randomized per run; no numbers shown) and confirms "I can't hear it anymore" or "I can hear it now".
+     - A pulsed tone loops. The user drags a vertical "level dial" (1 dB per detent with a haptic tick; position randomized per run; no numbers shown) and confirms "I can't hear it anymore" or "I can hear it now". Confirm (and the dial-limit confirm) counts only from 200 ms after the run's first pulse reached the playback head.
      - Run thresholds: descending = confirmed level + 1 dB, ascending = confirmed level. Point = mean of the two. If they differ by more than 15 dB, repeat once, then flag low-confidence.
    - **Results:** butterfly, PTA3 summary per ear in plain words, reliability/asymmetry notes, the A/B card (clip or "Use my own song"), EQ graph, and a "See hearing health" button.
 4. **Hearing health (F13):** WHO band legend, audiogram (x: 1–16 kHz log; y: −10 to 100 dB, increasing downward), summary cards, trend chart, "How to read this" sheet, and the disclaimer card pinned at the bottom. The disclaimer is always visible and can't be collapsed:
